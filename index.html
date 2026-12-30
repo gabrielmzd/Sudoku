@@ -21,8 +21,7 @@ button,select{font:inherit;font-size:1.05rem;color:var(--fg);background:var(--ke
 #board button.fixed{color:var(--fg);font-weight:700}
 #board button.wrong{color:#e03131}
 #board button.sel{background:var(--sel)}
-#pad{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
-#pad button{padding:12px 0;font-size:1.5rem}
+
 .row{display:flex;gap:8px;justify-content:center}
 #msg{min-height:1.4em;font-weight:700}
 </style>
@@ -32,30 +31,39 @@ button,select{font:inherit;font-size:1.05rem;color:var(--fg);background:var(--ke
 <label>Niveau <select id="level"></select></label>
 <div id="board"></div>
 <div id="msg" role="status">Chargement…</div>
-<div id="pad"></div>
-<div class="row"><button id="erase">Effacer</button><button id="hint">Indice</button><button id="show">Solution</button></div>
+<div class="row"><button id="hint">Indice</button><button id="show">Solution</button></div>
 <button id="new">Nouvelle grille</button>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const all = [...Array(81).keys()], three = [0, 1, 2];
-const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-let levels, game, selected = null, showing = false;
+const all = [...Array(81).keys()];
+let game, selected = null, showing = false;
+
+const worker = new Worker("worker.js");
+let busy = false;
+
+function setBusy(state, text) {
+  busy = state;
+  for (const id of ["level", "new", "hint", "show"]) $(id).disabled = state;
+  if (text) $("msg").textContent = text;
+}
 
 function newGame(level) {
-  const list = levels[level - 1], base = list[Math.floor(Math.random() * list.length)];
-  // Mélanges qui conservent la validité et la difficulté de la grille
-  const order = () => shuffle(three).flatMap(b => shuffle(three).map(k => b * 3 + k));
-  const rows = order(), cols = order(), digits = [0, ...shuffle([1,2,3,4,5,6,7,8,9])], flip = Math.random() < 0.5;
-  const transform = text => all.map(i => {
-    const r = rows[Math.floor(i / 9)], c = cols[i % 9];
-    return digits[+text[flip ? c * 9 + r : r * 9 + c]];
-  });
-  const values = transform(base.p);
-  game = { level, values, solution: transform(base.s), fixed: values.map(v => v !== 0) };
-  selected = null; showing = false;
-  render();
+  setBusy(true, "Création de la grille…");
+  $("level").value = level;
+  worker.postMessage(level);
 }
+
+worker.onmessage = ({ data }) => {
+  const digits = text => [...text].map(Number);
+  const { p, s } = JSON.parse(data.grid);
+  const values = digits(p);
+  game = { level: data.level, values, solution: digits(s), fixed: values.map(v => v !== 0) };
+  selected = null; showing = false;
+  setBusy(false);
+  render();
+};
+worker.onerror = () => setBusy(false, "Python n’a pas pu démarrer. Rechargez la page.");
 
 const solved = () => game.values.every((v, i) => v === game.solution[i]);
 
@@ -73,7 +81,7 @@ function render() {
 }
 
 function enter(d) {
-  if (selected === null || showing || game.fixed[selected]) return;
+  if (busy || selected === null || showing || game.fixed[selected]) return;
   game.values[selected] = d;
   render();
 }
@@ -90,27 +98,23 @@ function hint() {
 
 all.forEach(i => {
   const b = document.createElement("button");
-  b.onclick = () => { selected = i; render(); };
+  b.onclick = () => { if (busy || !game) return; selected = i; render(); };
   $("board").append(b);
 });
 for (let d = 1; d <= 9; d++) {
   const b = document.createElement("button");
   b.textContent = d; b.onclick = () => enter(d);
-  $("pad").append(b);
+
 }
 for (let n = 1; n <= 16; n++) $("level").add(new Option(n, n));
 
-fetch("puzzles.json").then(r => { if (!r.ok) throw 0; return r.json(); }).then(data => {
-  levels = data;
-  $("level").onchange = e => newGame(+e.target.value);
-  $("new").onclick = () => newGame(game.level);
-  $("erase").onclick = () => enter(0);
-  $("hint").onclick = hint;
-  $("show").onclick = () => { showing = !showing; render(); };
-  let saved;
-  try { saved = JSON.parse(localStorage.getItem("sudoku")); } catch {}
-  if (saved) { game = saved; render(); } else newGame(1);
-}).catch(() => { $("msg").textContent = "puzzles.json introuvable : mettez-le à côté de index.html."; });
+$("level").onchange = e => newGame(+e.target.value);
+$("new").onclick = () => newGame(game.level);
+$("hint").onclick = hint;
+$("show").onclick = () => { showing = !showing; render(); };
+let saved;
+try { saved = JSON.parse(localStorage.getItem("sudoku")); } catch {}
+if (saved) { game = saved; render(); } else newGame(1);
 </script>
 </body>
 </html>

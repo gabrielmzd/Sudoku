@@ -1,8 +1,26 @@
 #!/usr/bin/env python3
-"""Génère puzzles.json : des grilles à solution unique, classées en 16 niveaux."""
+"""Génère à la demande une grille à solution unique, du niveau 1 à 16."""
 import json, random
+from bisect import bisect_left
 
-N_LEVELS, PER_LEVEL = 16, 100
+# Difficulté maximale des niveaux 1 à 15 : (blocages, déductions, cases vides)
+BOUNDS = [
+    (0, 0, 32),
+    (0, 0, 34),
+    (0, 0, 36),
+    (0, 0, 37),
+    (0, 0, 39),
+    (0, 0, 41),
+    (0, 0, 43),
+    (0, 0, 46),
+    (0, 0, 48),
+    (0, 0, 53),
+    (0, 4, 57),
+    (0, 9, 51),
+    (0, 14, 54),
+    (1, 10, 49),
+    (2, 9, 58),
+]
 ROW = [i // 9 for i in range(81)]
 COL = [i % 9 for i in range(81)]
 BOX = [(i // 27) * 3 + (i % 9) // 3 for i in range(81)]
@@ -16,7 +34,6 @@ def candidates(g, i):
     return [d for d in range(1, 10) if not used >> d & 1]
 
 def solve(g, limit=2):
-    """Retourne jusqu'à `limit` solutions (backtracking, case la plus contrainte d'abord)."""
     best, options = None, None
     for i in range(81):
         if not g[i]:
@@ -38,16 +55,15 @@ def solve(g, limit=2):
     return found
 
 def rate(puzzle, solution):
-    """Difficulté : (blocages, déductions avancées, cases vides)."""
     g, stuck, hidden = puzzle[:], 0, 0
     while 0 in g:
         cand = {i: candidates(g, i) for i in range(81) if not g[i]}
         singles = [(i, c[0]) for i, c in cand.items() if len(c) == 1]
-        if singles:  # une seule valeur possible dans la case
+        if singles: 
             for i, d in singles:
                 g[i] = d
             continue
-        for unit in UNITS:  # un chiffre n'a qu'une place dans la zone
+        for unit in UNITS:  
             for d in range(1, 10):
                 places = [i for i in unit if i in cand and d in cand[i]]
                 if len(places) == 1 and not g[places[0]]:
@@ -57,7 +73,7 @@ def rate(puzzle, solution):
             else:
                 continue
             break
-        else:  # ces deux techniques ne suffisent plus
+        else:
             i = min(cand, key=lambda k: len(cand[k]))
             g[i] = solution[i]
             stuck += 1
@@ -76,16 +92,11 @@ def make_puzzle():
             puzzle[i] = keep
     return rate(puzzle, solution), "".join(map(str, puzzle)), "".join(map(str, solution))
 
+def new_grid(level):
+    while True:
+        rating, puzzle, solution = make_puzzle()
+        if bisect_left(BOUNDS, rating) + 1 == level:
+            return json.dumps({"p": puzzle, "s": solution})
+
 if __name__ == "__main__":
-    total = N_LEVELS * PER_LEVEL
-    results = []
-    for n in range(1, total + 1):
-        results.append(make_puzzle())
-        if n % 100 == 0:
-            print(f"{n}/{total} grilles", flush=True)
-    results.sort()  # de la plus facile à la plus difficile
-    levels = [[{"p": p, "s": s} for _, p, s in results[k * PER_LEVEL:(k + 1) * PER_LEVEL]]
-              for k in range(N_LEVELS)]
-    with open("puzzles.json", "w") as f:
-        json.dump(levels, f, separators=(",", ":"))
-    print("puzzles.json créé")
+    print(new_grid(8))
