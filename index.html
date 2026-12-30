@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sudoku">
+<title>Sudoku</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#14213d;--line:#b8c0cc;--me:#1864ab;--sel:#ffe066;--key:#e7f0fa}
+@media (prefers-color-scheme:dark){:root{--bg:#10141c;--fg:#eef1f6;--line:#465063;--me:#74c0fc;--sel:#6b5a12;--key:#1f2a3b}}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,sans-serif}
+main{max-width:430px;margin:auto;padding:12px;display:grid;gap:14px;text-align:center}
+button,select{font:inherit;font-size:1.05rem;color:var(--fg);background:var(--key);border:0;border-radius:8px;padding:10px;touch-action:manipulation}
+#board{display:grid;grid-template-columns:repeat(9,1fr);border:2px solid var(--fg)}
+#board button{aspect-ratio:1;padding:0;min-width:0;border-radius:0;background:none;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font-size:min(6vw,1.6rem);color:var(--me)}
+#board button:nth-child(9n){border-right:0}
+#board button:nth-child(n+73){border-bottom:0}
+#board button:nth-child(3n):not(:nth-child(9n)){border-right:2px solid var(--fg)}
+#board button:nth-child(n+19):nth-child(-n+27),#board button:nth-child(n+46):nth-child(-n+54){border-bottom:2px solid var(--fg)}
+#board button.fixed{color:var(--fg);font-weight:700}
+#board button.wrong{color:#e03131}
+#board button.sel{background:var(--sel)}
+#pad{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
+#pad button{padding:12px 0;font-size:1.5rem}
+.row{display:flex;gap:8px;justify-content:center}
+#msg{min-height:1.4em;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<label>Niveau <select id="level"></select></label>
+<div id="board"></div>
+<div id="msg" role="status">Chargement…</div>
+<div id="pad"></div>
+<div class="row"><button id="erase">Effacer</button><button id="hint">Indice</button><button id="show">Solution</button></div>
+<button id="new">Nouvelle grille</button>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const all = [...Array(81).keys()], three = [0, 1, 2];
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+let levels, game, selected = null, showing = false;
+
+function newGame(level) {
+  const list = levels[level - 1], base = list[Math.floor(Math.random() * list.length)];
+  // Mélanges qui conservent la validité et la difficulté de la grille
+  const order = () => shuffle(three).flatMap(b => shuffle(three).map(k => b * 3 + k));
+  const rows = order(), cols = order(), digits = [0, ...shuffle([1,2,3,4,5,6,7,8,9])], flip = Math.random() < 0.5;
+  const transform = text => all.map(i => {
+    const r = rows[Math.floor(i / 9)], c = cols[i % 9];
+    return digits[+text[flip ? c * 9 + r : r * 9 + c]];
+  });
+  const values = transform(base.p);
+  game = { level, values, solution: transform(base.s), fixed: values.map(v => v !== 0) };
+  selected = null; showing = false;
+  render();
+}
+
+const solved = () => game.values.every((v, i) => v === game.solution[i]);
+
+function render() {
+  all.forEach(i => {
+    const cell = $("board").children[i];
+    const v = showing ? game.solution[i] : game.values[i];
+    cell.textContent = v || "";
+    cell.className = [game.fixed[i] && "fixed", !showing && v && v !== game.solution[i] && "wrong", selected === i && "sel"].filter(Boolean).join(" ");
+  });
+  $("msg").textContent = !showing && solved() ? "Bravo, grille réussie !" : "";
+  $("show").textContent = showing ? "Masquer" : "Solution";
+  $("level").value = game.level;
+  try { localStorage.setItem("sudoku", JSON.stringify(game)); } catch {}
+}
+
+function enter(d) {
+  if (selected === null || showing || game.fixed[selected]) return;
+  game.values[selected] = d;
+  render();
+}
+
+function hint() {
+  if (showing) return;
+  const wrong = all.filter(i => game.values[i] !== game.solution[i]);
+  if (!wrong.length) return;
+  selected = wrong.includes(selected) ? selected : wrong[Math.floor(Math.random() * wrong.length)];
+  game.values[selected] = game.solution[selected];
+  game.fixed[selected] = true;
+  render();
+}
+
+all.forEach(i => {
+  const b = document.createElement("button");
+  b.onclick = () => { selected = i; render(); };
+  $("board").append(b);
+});
+for (let d = 1; d <= 9; d++) {
+  const b = document.createElement("button");
+  b.textContent = d; b.onclick = () => enter(d);
+  $("pad").append(b);
+}
+for (let n = 1; n <= 16; n++) $("level").add(new Option(n, n));
+
+fetch("puzzles.json").then(r => { if (!r.ok) throw 0; return r.json(); }).then(data => {
+  levels = data;
+  $("level").onchange = e => newGame(+e.target.value);
+  $("new").onclick = () => newGame(game.level);
+  $("erase").onclick = () => enter(0);
+  $("hint").onclick = hint;
+  $("show").onclick = () => { showing = !showing; render(); };
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem("sudoku")); } catch {}
+  if (saved) { game = saved; render(); } else newGame(1);
+}).catch(() => { $("msg").textContent = "puzzles.json introuvable : mettez-le à côté de index.html."; });
+</script>
+</body>
+</html>
